@@ -1,0 +1,127 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2:
+    console:
+      enabled: true  # Access at http://localhost:8080/h2-console
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: true
+  application:
+    name: bulk-transaction-service
+
+
+# ============================================
+# TRANSACTION SERVICE URL
+# ============================================
+transaction:
+  service:
+    url: http://localhost:8081/api/v1/transactions
+
+# ============================================
+# JWT CONFIGURATION
+# ============================================
+jwt:
+  expiration: 86400000 # 24 hours
+
+  # TODO: Generate your RSA keys using RsaKeyGenerator
+  private-key: src/main/resources/private_key.pem
+  public-key: src/main/resources/public_key.pem
+#  private-key-path: classpath:keys/private_key.pem
+#  public-key-path: classpath:keys/public_key.pem
+  private-key-path: file:${user.home}/IdeaProjects/java-codes/bulk-transaction-service/keys/private_key.pem
+  public-key-path: file:${user.home}/IdeaProjects/java-codes/bulk-transaction-service/keys/public_key.pem
+
+# ============================================
+# RESILIENCE4J - CIRCUIT BREAKER
+# ============================================
+resilience4j:
+  circuitbreaker:
+    instances:
+      transactionService:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+
+        # Need at least 5 requests before we can open circuit
+        # (Prevents opening circuit on first few failures)
+        minimumNumberOfCalls: 5
+
+        # Open circuit if 50% of requests fail
+        failureRateThreshold: 50
+
+        # When circuit is OPEN, wait 10 seconds before trying again (HALF_OPEN)
+        waitDurationInOpenState: 10s
+
+        # In HALF_OPEN state, allow 3 test requests
+        permittedNumberOfCallsInHalfOpenState: 3
+
+        # Slow call threshold (optional)
+        # If call takes > 60s, consider it as failure
+        slowCallRateThreshold: 100
+        slowCallDurationThreshold: 60s
+
+  # ============================================
+  # RESILIENCE4J - RETRY WITH EXPONENTIAL BACKOFF
+  # ============================================
+  retry:
+    instances:
+      transactionService:
+        # Try maximum 3 times (1 original + 2 retries)
+        maxAttempts: 3
+
+        # Wait 1000ms (1 second) before first retry
+        waitDuration: 1000
+
+        # Enable exponential backoff
+        # Retry 1: Wait 1s
+        # Retry 2: Wait 2s (1s × 2)
+        # Retry 3: Wait 4s (2s × 2)
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+
+        # Only retry on these exceptions
+        retryExceptions:
+          - org.springframework.web.client.HttpServerErrorException
+          - org.springframework.web.client.ResourceAccessException
+
+# ============================================
+# SPRING BOOT ACTUATOR
+# ============================================
+management:
+  endpoints:
+    web:
+      exposure:
+        # Expose these endpoints:
+        # /actuator/health - Check if app is healthy
+        # /actuator/metrics - View metrics
+        # /actuator/prometheus - Prometheus format metrics
+        include: health,metrics,prometheus
+
+  endpoint:
+    health:
+      # Show detailed health information
+      # Including circuit breaker state!
+      show-details: always
+
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
+# ============================================
+# LOGGING
+# ============================================
+logging:
+  level:
+    dev.emeka: DEBUG
+    io.github.resilience4j: DEBUG
+    org.springframework.security: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
